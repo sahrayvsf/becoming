@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Engraved — Sahraysvf</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.0/p5.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;1,300;1,400&family=Lato:wght@100;300&display=swap" rel="stylesheet">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      background: #06050e;
+      overflow: hidden;
+      cursor: none;
+    }
+
+    #canvas-container {
+      position: fixed;
+      top: 0; left: 0;
+      width: 100vw; height: 100vh;
+    }
+
+    #cursor {
+      position: fixed;
+      width: 6px; height: 6px;
+      border: 1px solid rgba(140, 200, 255, 0.7);
+      border-radius: 50%;
+      pointer-events: none;
+      transform: translate(-50%, -50%);
+      z-index: 9999;
+    }
+
+    #poem {
+      position: fixed;
+      top: 50%;
+      right: 6vw;
+      transform: translateY(-50%);
+      z-index: 100;
+      pointer-events: none;
+      width: min(380px, 88vw);
+      animation: fadeUp 2s ease 0.6s both;
+    }
+
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(calc(-50% + 14px)); }
+      to   { opacity: 1; transform: translateY(-50%); }
+    }
+
+    #poem p {
+      font-family: 'Cormorant Garamond', serif;
+      font-size: clamp(14px, 1.8vw, 18px);
+      font-weight: 300;
+      line-height: 2;
+      color: rgba(240, 235, 250, 0.75);
+      letter-spacing: 0.03em;
+    }
+
+    #poem .pink   { color: rgba(225, 70, 160, 0.95); font-style: italic; }
+    #poem .purple { color: rgba(140, 210, 255, 0.95); font-style: italic; }
+
+    #poem .author {
+      display: block;
+      margin-top: 16px;
+      font-family: 'Cormorant Garamond', serif;
+      font-style: italic;
+      font-size: clamp(10px, 1.2vw, 12px);
+      letter-spacing: 0.25em;
+      color: rgba(225, 70, 160, 0.35);
+    }
+
+    #hint {
+      position: fixed;
+      top: 28px;
+      left: 28px;
+      font-family: 'Lato', sans-serif;
+      font-weight: 100;
+      font-size: 10px;
+      letter-spacing: 0.3em;
+      text-transform: uppercase;
+      color: rgba(255, 255, 255, 0.12);
+      z-index: 100;
+      pointer-events: none;
+      animation: fadeHint 7s ease forwards;
+    }
+
+    @keyframes fadeHint {
+      0%   { opacity: 0; }
+      15%  { opacity: 1; }
+      75%  { opacity: 1; }
+      100% { opacity: 0; }
+    }
+  </style>
+</head>
+<body>
+
+<div id="cursor"></div>
+<div id="canvas-container"></div>
+<div id="hint">move to steer · click to burst</div>
+
+<div id="poem">
+  <p>
+    You were so <span class="pink">engraved</span> with the idea<br>
+    of becoming that you lost <span class="pink">sight</span><br>
+    of who you've already <span class="pink">become.</span>
+  </p>
+  <span class="author">— Sahraysvf</span>
+</div>
+
+<script>
+const sketch = (p) => {
+
+  const NUM_STARS = 320;
+  let stars = [];
+  let cx, cy;
+  let speedMult = 1.0;
+  let burstT    = 0;
+  let bursting  = false;
+
+  const cursorEl = document.getElementById('cursor');
+
+  // ── STAR ─────────────────────────────────────────────
+  class Star {
+    constructor() { this.reset(true); }
+
+    reset(init = false) {
+      // Start from edges of screen
+      const edge = Math.floor(p.random(4));
+      if (edge === 0) { this.x = p.random(p.width);  this.y = -10; }
+      else if (edge === 1) { this.x = p.width + 10;  this.y = p.random(p.height); }
+      else if (edge === 2) { this.x = p.random(p.width);  this.y = p.height + 10; }
+      else { this.x = -10; this.y = p.random(p.height); }
+
+      // Direction toward vanishing point (center)
+      const dx = cx - this.x;
+      const dy = cy - this.y;
+      const len = Math.sqrt(dx * dx + dy * dy);
+      this.dx = dx / len;
+      this.dy = dy / len;
+
+      this.spd  = p.random(0.3, 1.2);
+      this.acc  = p.random(1.003, 1.012);
+      this.dist = init ? p.random(0, len * 0.9) : 0;
+      this.maxDist = len;
+
+      this.ox = this.x;
+      this.oy = this.y;
+
+      this.baseSize = p.random(1.5, 4.0);
+
+      const r = p.random();
+      if (r > 0.5) this.col = [140, 200, 255];
+      else         this.col = [255, 248, 245];
+
+      this.alpha  = p.random(160, 255);
+      this.isStar = p.random() > 0.55;
+      this.rot    = p.random(p.TWO_PI);
+      this.spin   = p.random(-0.05, 0.05);
+    }
+
+    update(sm) {
+      this.spd  *= this.acc;
+      this.dist += this.spd * sm;
+      this.rot  += this.spin;
+      this.x     = this.ox + this.dx * this.dist;
+      this.y     = this.oy + this.dy * this.dist;
+    }
+
+    draw() {
+      const t   = Math.min(this.dist / this.maxDist, 1);
+      // Stars shrink and fade as they approach the vanishing point
+      const sz  = this.baseSize * (1 + (1 - t) * 6) * (1 - t * 0.6);
+      const a   = this.alpha * (0.15 + (1 - t) * 0.85);
+
+      // Trail behind (toward the edge they came from)
+      const trailLen = this.spd * 8;
+      const tx  = this.x - this.dx * trailLen;
+      const ty  = this.y - this.dy * trailLen;
+
+      p.stroke(this.col[0], this.col[1], this.col[2], a * 0.3);
+      p.strokeWeight(sz * 0.2);
+      p.line(this.x, this.y, tx, ty);
+
+      p.noStroke();
+      p.fill(this.col[0], this.col[1], this.col[2], a);
+
+      if (this.isStar && sz > 4) {
+        drawStar5(this.x, this.y, sz * 0.5, this.rot);
+      } else {
+        p.circle(this.x, this.y, sz);
+      }
+    }
+
+    isOffscreen() {
+      const dx = this.x - cx;
+      const dy = this.y - cy;
+      return Math.sqrt(dx * dx + dy * dy) < 8 || this.dist >= this.maxDist;
+    }
+  }
+
+  // ── 5-POINT STAR ─────────────────────────────────────
+  function drawStar5(x, y, r, rot) {
+    const inner = r * 0.4;
+    p.push();
+    p.translate(x, y);
+    p.rotate(rot);
+    p.beginShape();
+    for (let i = 0; i < 10; i++) {
+      const a   = (p.TWO_PI / 10) * i - p.HALF_PI;
+      const rad = i % 2 === 0 ? r : inner;
+      p.vertex(Math.cos(a) * rad, Math.sin(a) * rad);
+    }
+    p.endShape(p.CLOSE);
+    p.pop();
+  }
+
+  // ── SETUP ─────────────────────────────────────────────
+  p.setup = () => {
+    const cnv = p.createCanvas(p.windowWidth, p.windowHeight);
+    cnv.parent('canvas-container');
+    cx = p.width  * 0.38;
+    cy = p.height * 0.5;
+    for (let i = 0; i < NUM_STARS; i++) {
+      stars.push(new Star());
+    }
+  };
+
+  // ── DRAW ──────────────────────────────────────────────
+  p.draw = () => {
+    // Motion blur trail — semi-transparent bg
+    p.fill(6, 5, 14, 55);
+    p.noStroke();
+    p.rect(0, 0, p.width, p.height);
+
+    // Vanishing point follows mouse gently
+    cx += (p.mouseX * 0.4 + p.width * 0.38 * 0.6 - cx) * 0.035;
+    cy += (p.mouseY * 0.4 + p.height * 0.5  * 0.6 - cy) * 0.035;
+
+    // Burst
+    if (bursting) {
+      burstT    += 0.06;
+      speedMult  = 1 + Math.sin(burstT * Math.PI) * 2.0;
+      if (burstT >= 1) { bursting = false; speedMult = 1; }
+    }
+
+    // Update + draw stars — reset when they reach center (loop forever)
+    for (const s of stars) {
+      s.update(speedMult);
+      s.draw();
+      if (s.isOffscreen()) s.reset(false);
+    }
+
+    // Soft center glow
+    p.noStroke();
+    for (let r = 55; r > 0; r -= 5) {
+      const a = p.map(r, 0, 55, 0, 14);
+      p.fill(140, 200, 255, a);
+      p.circle(cx, cy, r * 2);
+    }
+
+    cursorEl.style.left = p.mouseX + 'px';
+    cursorEl.style.top  = p.mouseY + 'px';
+  };
+
+  // ── CLICK — warp burst ────────────────────────────────
+  p.mousePressed = () => {
+    bursting = true;
+    burstT   = 0;
+  };
+
+  p.windowResized = () => {
+    p.resizeCanvas(p.windowWidth, p.windowHeight);
+    cx = p.width  * 0.38;
+    cy = p.height * 0.5;
+  };
+};
+
+new p5(sketch);
+</script>
+</body>
+</html>
